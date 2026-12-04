@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import BunnyScene from '../components/BunnyScene.vue'
+import BunnyDeskScene from '../components/BunnyDeskScene.vue'
 import { useProfileStore } from '../stores/profile'
 
 const profileStore = useProfileStore()
@@ -20,6 +20,6 @@ const profileStore = useProfileStore()
         </p>
       </template>
     </section>
-    <BunnyScene />
+    <BunnyDeskScene />
   </main>
 </template>
