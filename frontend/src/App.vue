@@ -10,8 +10,8 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="mx-auto min-h-screen max-w-6xl px-5 py-6">
-    <nav class="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-full bg-milk px-5 py-3 shadow-soft">
+  <div class="relative z-20 mx-auto min-h-screen max-w-6xl px-5 py-6">
+    <nav class="relative z-20 mb-6 flex flex-wrap items-center justify-between gap-4 rounded-full bg-white/75 px-5 py-3 shadow-soft backdrop-blur">
       <RouterLink to="/" class="font-rounded text-lg text-macaron-ink">
         Chen Zhuo
       </RouterLink>

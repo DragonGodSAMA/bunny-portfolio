@@ -6,13 +6,14 @@ const profileStore = useProfileStore()
 </script>
 
 <template>
-  <main class="grid items-center gap-6 rounded-[2rem] bg-milk p-6 shadow-soft sm:p-10 md:grid-cols-2">
-    <section class="px-2 py-4 sm:px-4">
+  <BunnyDeskScene />
+  <main class="pointer-events-none fixed left-5 top-28 z-10 max-w-xs sm:left-8">
+    <section class="pointer-events-none rounded-[2rem] bg-milk/90 p-5 shadow-soft backdrop-blur sm:p-6">
       <p v-if="profileStore.loading">Loading profile...</p>
       <p v-else-if="profileStore.error" class="text-red-500">{{ profileStore.error }}</p>
       <template v-else-if="profileStore.profile">
-        <p class="text-sm text-macaron-ink/70">Hello, I'm</p>
-        <h1 class="font-rounded mt-2 text-4xl text-macaron-ink sm:text-6xl">
+        <p class="text-sm font-semibold tracking-wide text-macaron-ink/70">A BUNNY'S PROGRAMMER DESK</p>
+        <h1 class="font-rounded mt-2 text-3xl text-macaron-ink sm:text-4xl">
           {{ profileStore.profile.name }}
         </h1>
         <p class="mt-4 text-macaron-ink/75">
@@ -20,6 +21,5 @@ const profileStore = useProfileStore()
         </p>
       </template>
     </section>
-    <BunnyDeskScene />
   </main>
 </template>

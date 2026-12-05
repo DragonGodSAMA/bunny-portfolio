@@ -1,17 +1,27 @@
 <script setup lang="ts">
-import { onBeforeUnmount, shallowRef } from 'vue'
+import { onBeforeUnmount, reactive, ref, shallowRef } from 'vue'
 import { TresCanvas } from '@tresjs/core'
 import { gsap } from 'gsap'
-import { PerspectiveCamera, Vector3, type Group } from 'three'
+import { Color, PerspectiveCamera, Vector3, type AmbientLight, type DirectionalLight, type Group, type PointLight } from 'three'
 import BunnyModel from './BunnyModel.vue'
 import { useDeskInteractionStore, type DeskObjectId } from '../stores/deskInteraction'
 
 const interaction = useDeskInteractionStore()
-const camera = new PerspectiveCamera(38, 1, 0.1, 100)
-const defaultCameraPosition = new Vector3(0, 4.4, 9)
-const defaultCameraTarget = new Vector3(0, 0.5, 0)
+const camera = new PerspectiveCamera(42, 1, 0.1, 100)
+const defaultCameraPosition = new Vector3(-4.1, 7.4, 12.8)
+const defaultCameraTarget = new Vector3(0, 0.45, 0)
 const cameraTarget = { x: defaultCameraTarget.x, y: defaultCameraTarget.y, z: defaultCameraTarget.z }
 const hoveredObjectId = shallowRef<DeskObjectId | null>(null)
+const pointer = reactive({ x: 0, y: 0 })
+const isNight = ref(false)
+const ambientLight = shallowRef<AmbientLight | null>(null)
+const directionalLight = shallowRef<DirectionalLight | null>(null)
+const monitorGlow = shallowRef<PointLight | null>(null)
+const windowLight = shallowRef<PointLight | null>(null)
+const dayAmbientColor = new Color('#fff3df')
+const nightAmbientColor = new Color('#9fb7e8')
+const dayDirectionalColor = new Color('#ffdda9')
+const nightDirectionalColor = new Color('#b6caff')
 
 camera.position.copy(defaultCameraPosition)
 camera.lookAt(defaultCameraTarget)
@@ -29,10 +39,97 @@ const objectRefs: Record<DeskObjectId, typeof book> = {
 }
 
 const objectPositions: Record<DeskObjectId, { x: number; y: number; z: number }> = {
-  book: { x: -2.35, y: 0.2, z: 0.3 },
-  envelope: { x: -0.65, y: 0.2, z: 0.55 },
-  potted_plant: { x: 2.45, y: 0.2, z: -0.25 },
-  monitor: { x: 0.45, y: 0.2, z: -1.05 },
+  book: { x: -1.85, y: 0.22, z: 0.35 },
+  envelope: { x: -0.25, y: 0.22, z: 0.45 },
+  potted_plant: { x: 2.35, y: 0.22, z: -0.1 },
+  monitor: { x: 0.45, y: 0.22, z: -0.95 },
+}
+const focusOffsets: Record<DeskObjectId, number> = {
+  book: 0.45,
+  envelope: 0.4,
+  potted_plant: 0.9,
+  monitor: 1.08,
+}
+const focusDistances: Record<DeskObjectId, number> = {
+  book: 4.6,
+  envelope: 4.4,
+  potted_plant: 5.1,
+  monitor: 4.2,
+}
+const focusCameraAngles: Record<DeskObjectId, Vector3> = {
+  book: new Vector3(-0.62, 0.48, 0.62).normalize(),
+  envelope: new Vector3(-0.5, 0.52, 0.69).normalize(),
+  potted_plant: new Vector3(-0.72, 0.48, 0.5).normalize(),
+  monitor: new Vector3(-0.42, 0.58, 0.7).normalize(),
+}
+
+function handlePointerMove(event: PointerEvent) {
+  const bounds = (event.currentTarget as HTMLElement).getBoundingClientRect()
+  pointer.x = ((event.clientX - bounds.left) / bounds.width) * 2 - 1
+  pointer.y = ((event.clientY - bounds.top) / bounds.height) * 2 - 1
+}
+
+function resetPointer() {
+  pointer.x = 0
+  pointer.y = 0
+}
+
+function updateLighting() {
+  const ambient = ambientLight.value
+  const directional = directionalLight.value
+  const glow = monitorGlow.value
+  const naturalLight = windowLight.value
+  if (!ambient || !directional || !glow || !naturalLight) return
+
+  const focusMultiplier = interaction.activeObjectId ? 0.52 : 1
+  gsap.to(ambient, {
+    intensity: (isNight.value ? 0.55 : 1.65) * focusMultiplier,
+    duration: 1.1,
+    ease: 'sine.inOut',
+    overwrite: 'auto',
+  })
+  gsap.to(directional, {
+    intensity: (isNight.value ? 0.85 : 2.35) * focusMultiplier,
+    duration: 1.1,
+    ease: 'sine.inOut',
+    overwrite: 'auto',
+  })
+
+  const ambientColor = isNight.value ? nightAmbientColor : dayAmbientColor
+  const directionalColor = isNight.value ? nightDirectionalColor : dayDirectionalColor
+  gsap.to(ambient.color, {
+    r: ambientColor.r,
+    g: ambientColor.g,
+    b: ambientColor.b,
+    duration: 1.1,
+    ease: 'sine.inOut',
+    overwrite: 'auto',
+  })
+  gsap.to(directional.color, {
+    r: directionalColor.r,
+    g: directionalColor.g,
+    b: directionalColor.b,
+    duration: 1.1,
+    ease: 'sine.inOut',
+    overwrite: 'auto',
+  })
+  gsap.to(glow, {
+    intensity: isNight.value ? (interaction.activeObjectId === 'monitor' ? 3.4 : 2.2) : 0,
+    duration: 1.1,
+    ease: 'sine.inOut',
+    overwrite: 'auto',
+  })
+  gsap.to(naturalLight, {
+    intensity: isNight.value ? 0.25 : 2.1,
+    duration: 1.1,
+    ease: 'sine.inOut',
+    overwrite: 'auto',
+  })
+}
+
+function toggleTimeOfDay() {
+  isNight.value = !isNight.value
+  updateLighting()
 }
 
 function getObject(id: DeskObjectId) {
@@ -56,8 +153,17 @@ function setHoveredObject(id: DeskObjectId, isHovered: boolean) {
 
 function focusObject(id: DeskObjectId) {
   const position = objectPositions[id]
-  const target = { x: position.x, y: position.y + 0.35, z: position.z }
-  const destination = { x: position.x * 0.82, y: position.y + 1.55, z: position.z + 4.2 }
+  const target = {
+    x: position.x,
+    y: position.y + focusOffsets[id],
+    z: position.z,
+  }
+  const cameraOffset = focusCameraAngles[id].clone().multiplyScalar(focusDistances[id])
+  const destination = {
+    x: target.x + cameraOffset.x,
+    y: target.y + cameraOffset.y,
+    z: target.z + cameraOffset.z,
+  }
 
   gsap.to(camera.position, {
     ...destination,
@@ -96,6 +202,7 @@ function selectObject(id: DeskObjectId) {
   }
 
   interaction.selectObject(id)
+  updateLighting()
   gsap.to(selected.position, {
     y: objectPositions[id].y + 0.5,
     duration: 0.5,
@@ -127,6 +234,7 @@ function restoreScene() {
   }
 
   interaction.clearActiveObject()
+  updateLighting()
   gsap.to(camera.position, {
     x: defaultCameraPosition.x,
     y: defaultCameraPosition.y,
@@ -154,6 +262,16 @@ function handleBackgroundClick() {
 onBeforeUnmount(() => {
   gsap.killTweensOf(camera.position)
   gsap.killTweensOf(cameraTarget)
+  if (ambientLight.value) {
+    gsap.killTweensOf(ambientLight.value)
+    gsap.killTweensOf(ambientLight.value.color)
+  }
+  if (directionalLight.value) {
+    gsap.killTweensOf(directionalLight.value)
+    gsap.killTweensOf(directionalLight.value.color)
+  }
+  if (monitorGlow.value) gsap.killTweensOf(monitorGlow.value)
+  if (windowLight.value) gsap.killTweensOf(windowLight.value)
   for (const id of Object.keys(objectRefs) as DeskObjectId[]) {
     const object = getObject(id)
     if (object) {
@@ -165,7 +283,12 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="relative h-72 w-full overflow-hidden rounded-[2rem] bg-gradient-to-br from-macaron-blue via-milk to-macaron-pink sm:h-80">
+  <div
+    class="fixed inset-0 z-0 h-screen w-screen overflow-hidden bg-gradient-to-br transition-colors duration-1000 [height:100dvh] [width:100vw]"
+    :class="isNight ? 'from-[#192438] via-[#29334d] to-[#39435a]' : 'from-[#eef5ff] via-[#fffaf3] to-[#fcebf2]'"
+    @pointermove="handlePointerMove"
+    @pointerleave="resetPointer"
+  >
     <TresCanvas
       class="absolute inset-0 h-full w-full"
       :camera="camera"
@@ -173,41 +296,162 @@ onBeforeUnmount(() => {
       clear-color="#ffffff"
       :clear-alpha="0"
       :antialias="true"
-      :fps-limit="30"
+      :fps-limit="45"
     >
-      <TresAmbientLight :intensity="1.8" />
-      <TresDirectionalLight :position="[3, 6, 5]" :intensity="2.4" />
+      <TresAmbientLight ref="ambientLight" color="#fff3df" :intensity="1.65" />
+      <TresDirectionalLight ref="directionalLight" :position="[4, 8, 5]" color="#ffdda9" :intensity="2.35" />
 
-      <TresGroup :position="[-2.85, 0.58, -1.45]" :scale="[0.32, 0.32, 0.32]">
-        <BunnyModel :pointer-x="0" :pointer-y="0" :scroll-y="0" :scroll-at="Number.NEGATIVE_INFINITY" />
+      <TresGroup :position="[-2.45, 0.1, 2.15]" :rotation="[0, Math.PI, 0]" :scale="[0.6, 0.6, 0.6]">
+        <BunnyModel
+          :pointer-x="pointer.x"
+          :pointer-y="pointer.y"
+          :scroll-y="0"
+          :scroll-at="Number.NEGATIVE_INFINITY"
+        />
       </TresGroup>
 
       <TresMesh
-        :position="[0, 0, 0]"
+        :position="[0, -2.14, 0]"
+        :rotation="[-Math.PI / 2, 0, 0]"
         @click="handleBackgroundClick"
       >
-        <TresBoxGeometry :args="[7.2, 0.3, 4.2]" />
+        <TresPlaneGeometry :args="[30, 30]" />
+        <TresMeshStandardMaterial color="#f4e9e4" :roughness="0.96" />
+      </TresMesh>
+      <TresMesh :position="[0, 2.1, -4.4]" @click="handleBackgroundClick">
+        <TresPlaneGeometry :args="[30, 9]" />
+        <TresMeshStandardMaterial color="#f8e9ee" :roughness="0.96" />
+      </TresMesh>
+      <TresMesh :position="[5.2, 2.1, 0]" :rotation="[0, -Math.PI / 2, 0]" @click="handleBackgroundClick">
+        <TresPlaneGeometry :args="[30, 9]" />
+        <TresMeshStandardMaterial color="#eaf1fa" :roughness="0.96" />
+      </TresMesh>
+
+      <TresGroup :position="[5.08, 2.1, -1.5]" :rotation="[0, -Math.PI / 2, 0]">
+        <TresMesh>
+          <TresPlaneGeometry :args="[2.55, 1.85]" />
+          <TresMeshStandardMaterial
+            color="#b9ddf3"
+            :emissive="isNight ? '#465a83' : '#9dd7f1'"
+            :emissive-intensity="isNight ? 0.35 : 0.7"
+            :roughness="0.5"
+          />
+        </TresMesh>
+        <TresMesh :position="[0, 0, 0.06]">
+          <TresBoxGeometry :args="[2.8, 0.14, 0.12]" />
+          <TresMeshStandardMaterial color="#fff4e8" :roughness="0.72" />
+        </TresMesh>
+        <TresMesh :position="[0, -0.93, 0.06]">
+          <TresBoxGeometry :args="[2.8, 0.14, 0.12]" />
+          <TresMeshStandardMaterial color="#fff4e8" :roughness="0.72" />
+        </TresMesh>
+        <TresMesh :position="[-1.33, 0, 0.06]">
+          <TresBoxGeometry :args="[0.14, 1.85, 0.12]" />
+          <TresMeshStandardMaterial color="#fff4e8" :roughness="0.72" />
+        </TresMesh>
+        <TresMesh :position="[1.33, 0, 0.06]">
+          <TresBoxGeometry :args="[0.14, 1.85, 0.12]" />
+          <TresMeshStandardMaterial color="#fff4e8" :roughness="0.72" />
+        </TresMesh>
+        <TresMesh :position="[0, 0, 0.07]">
+          <TresBoxGeometry :args="[0.09, 1.72, 0.13]" />
+          <TresMeshStandardMaterial color="#fff4e8" :roughness="0.72" />
+        </TresMesh>
+        <TresMesh :position="[0.72, 0.44, 0.1]" :scale="[0.2, 0.2, 0.08]">
+          <TresSphereGeometry :args="[1, 12, 8]" />
+          <TresMeshBasicMaterial :color="isNight ? '#fff1be' : '#ffe9a8'" />
+        </TresMesh>
+        <TresMesh :position="[-0.82, -0.37, 0.1]" :scale="[0.42, 0.62, 0.1]">
+          <TresConeGeometry :args="[1, 1.7, 6]" />
+          <TresMeshStandardMaterial color="#93bd9d" :roughness="0.9" />
+        </TresMesh>
+        <TresMesh :position="[-0.22, -0.48, 0.1]" :scale="[0.32, 0.48, 0.1]">
+          <TresConeGeometry :args="[1, 1.4, 6]" />
+          <TresMeshStandardMaterial color="#aacda7" :roughness="0.9" />
+        </TresMesh>
+        <TresMesh :position="[-0.82, -0.85, 0.11]" :scale="[0.1, 0.42, 0.1]">
+          <TresCylinderGeometry :args="[0.35, 0.45, 1, 6]" />
+          <TresMeshStandardMaterial color="#b89175" :roughness="0.95" />
+        </TresMesh>
+        <TresMesh :position="[-0.22, -0.82, 0.11]" :scale="[0.1, 0.34, 0.1]">
+          <TresCylinderGeometry :args="[0.35, 0.45, 1, 6]" />
+          <TresMeshStandardMaterial color="#b89175" :roughness="0.95" />
+        </TresMesh>
+        <TresPointLight ref="windowLight" :position="[-0.3, 0.25, 0.5]" color="#ffe6bf" :intensity="2.1" :distance="12" :decay="2" />
+      </TresGroup>
+
+      <TresGroup :position="[5, 2.1, 0.05]" :rotation="[0, -Math.PI / 2, 0]">
+        <TresMesh :position="[0, 0, 0]">
+          <TresBoxGeometry :args="[0.55, 2.05, 0.12]" />
+          <TresMeshStandardMaterial color="#f3c9d8" :transparent="true" :opacity="0.84" :roughness="0.9" />
+        </TresMesh>
+        <TresMesh :position="[-0.14, 0, 0.08]">
+          <TresBoxGeometry :args="[0.07, 2.05, 0.08]" />
+          <TresMeshStandardMaterial color="#e8b3c8" :transparent="true" :opacity="0.55" />
+        </TresMesh>
+        <TresMesh :position="[0.14, 0, 0.08]">
+          <TresBoxGeometry :args="[0.07, 2.05, 0.08]" />
+          <TresMeshStandardMaterial color="#e8b3c8" :transparent="true" :opacity="0.55" />
+        </TresMesh>
+        <TresMesh :position="[0, 1.08, 0]">
+          <TresBoxGeometry :args="[0.78, 0.1, 0.16]" />
+          <TresMeshStandardMaterial color="#e8b3c8" />
+        </TresMesh>
+      </TresGroup>
+
+      <TresMesh
+        :position="[0, -0.05, 0]"
+        @click="handleBackgroundClick"
+      >
+        <TresBoxGeometry :args="[6.8, 0.3, 3.2]" />
         <TresMeshStandardMaterial color="#f4d8c6" :roughness="0.88" />
       </TresMesh>
 
-      <TresMesh :position="[-3.1, -1.05, 1.65]">
+      <TresMesh :position="[-2.9, -1.08, 1.15]">
         <TresBoxGeometry :args="[0.22, 2, 0.22]" />
         <TresMeshStandardMaterial color="#e9c9b4" />
       </TresMesh>
-      <TresMesh :position="[3.1, -1.05, 1.65]">
+      <TresMesh :position="[2.9, -1.08, 1.15]">
         <TresBoxGeometry :args="[0.22, 2, 0.22]" />
         <TresMeshStandardMaterial color="#e9c9b4" />
       </TresMesh>
-      <TresMesh :position="[-3.1, -1.05, -1.65]">
+      <TresMesh :position="[-2.9, -1.08, -1.15]">
         <TresBoxGeometry :args="[0.22, 2, 0.22]" />
         <TresMeshStandardMaterial color="#e9c9b4" />
       </TresMesh>
-      <TresMesh :position="[3.1, -1.05, -1.65]">
+      <TresMesh :position="[2.9, -1.08, -1.15]">
         <TresBoxGeometry :args="[0.22, 2, 0.22]" />
         <TresMeshStandardMaterial color="#e9c9b4" />
       </TresMesh>
 
-      <TresGroup ref="book" :position="[objectPositions.book.x, objectPositions.book.y, objectPositions.book.z]">
+      <TresGroup :position="[-2.45, 0, 2.2]" :rotation="[0, Math.PI, 0]">
+        <TresMesh :position="[0, -0.8, 0]">
+          <TresBoxGeometry :args="[1.5, 0.16, 1.35]" />
+          <TresMeshStandardMaterial color="#d9bce3" :roughness="0.8" />
+        </TresMesh>
+        <TresMesh :position="[0, -0.35, -0.54]">
+          <TresBoxGeometry :args="[1.45, 0.82, 0.14]" />
+          <TresMeshStandardMaterial color="#d9bce3" :roughness="0.8" />
+        </TresMesh>
+        <TresMesh :position="[-0.58, -1.46, 0.48]">
+          <TresBoxGeometry :args="[0.12, 1.32, 0.12]" />
+          <TresMeshStandardMaterial color="#c6a9d2" />
+        </TresMesh>
+        <TresMesh :position="[0.58, -1.46, 0.48]">
+          <TresBoxGeometry :args="[0.12, 1.32, 0.12]" />
+          <TresMeshStandardMaterial color="#c6a9d2" />
+        </TresMesh>
+        <TresMesh :position="[-0.58, -1.46, -0.48]">
+          <TresBoxGeometry :args="[0.12, 1.32, 0.12]" />
+          <TresMeshStandardMaterial color="#c6a9d2" />
+        </TresMesh>
+        <TresMesh :position="[0.58, -1.46, -0.48]">
+          <TresBoxGeometry :args="[0.12, 1.32, 0.12]" />
+          <TresMeshStandardMaterial color="#c6a9d2" />
+        </TresMesh>
+      </TresGroup>
+
+      <TresGroup ref="book" :position="[objectPositions.book.x, objectPositions.book.y, objectPositions.book.z]" :rotation="[0, Math.PI / 2, 0]">
         <TresMesh
           :position="[0, 0.13, 0]"
           @pointer-enter="setHoveredObject('book', true)"
@@ -285,21 +529,38 @@ onBeforeUnmount(() => {
           <TresBoxGeometry :args="[0.8, 0.1, 0.5]" />
           <TresMeshStandardMaterial color="#d8cbed" />
         </TresMesh>
+        <TresPointLight
+          ref="monitorGlow"
+          :position="[0, 1.12, 0.38]"
+          color="#b9e8ff"
+          :intensity="0"
+          :distance="5"
+          :decay="2"
+        />
       </TresGroup>
     </TresCanvas>
 
-    <div class="pointer-events-none absolute inset-x-3 bottom-3 flex items-center justify-between gap-2">
-      <p class="rounded-full bg-white/75 px-3 py-1 text-[10px] text-macaron-ink/70">
-        click the desk objects to explore
+    <div class="pointer-events-none absolute inset-x-5 bottom-5 z-10 flex items-center justify-between gap-2 sm:inset-x-8 sm:bottom-8">
+      <p class="rounded-full bg-white/80 px-4 py-2 text-xs text-macaron-ink/70 shadow-soft backdrop-blur">
+        move your mouse · click a desk object
       </p>
-      <button
-        v-if="interaction.activeObjectId"
-        class="pointer-events-auto rounded-full bg-white px-3 py-1 text-xs text-macaron-ink shadow-soft transition hover:bg-macaron-pink"
-        type="button"
-        @click="restoreScene"
-      >
-        Close
-      </button>
+      <div class="pointer-events-auto flex items-center gap-2">
+        <button
+          class="rounded-full bg-white/90 px-4 py-2 text-xs text-macaron-ink shadow-soft backdrop-blur transition hover:bg-macaron-blue"
+          type="button"
+          @click="toggleTimeOfDay"
+        >
+          {{ isNight ? '🌙 Night' : '☀️ Day' }}
+        </button>
+        <button
+          v-if="interaction.activeObjectId"
+          class="rounded-full bg-white px-4 py-2 text-xs text-macaron-ink shadow-soft transition hover:bg-macaron-pink"
+          type="button"
+          @click="restoreScene"
+        >
+          Close
+        </button>
+      </div>
     </div>
   </div>
 </template>
